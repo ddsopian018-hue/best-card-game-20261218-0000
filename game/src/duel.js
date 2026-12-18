@@ -1,10 +1,15 @@
 // duel.js — Lantern Ledger rules: turns, chain combos, relic drafts, the
-// House's three phases, and its AI. Pure logic with no DOM, so a whole duel
-// can be simulated headlessly. The House telegraphs its intent: its planned
-// first card is public, so the player can shield against a burn or race a
-// heal — readable, counterable. But as its lanterns fall the House changes
-// the rules: at 20 it Raises (first burn each turn +2), at 10 it Collects
-// (every burn +2 and your shield cools to nothing overnight).
+// House's three phases, the open-ledger counterplay, and its AI. Pure logic
+// with no DOM, so a whole duel can be simulated headlessly.
+// THE OPEN LEDGER: the House plays face up — its whole hand is public and
+// its intent (planned first card) is ringed on the felt. Once per turn,
+// playing a card that matches the intent's suit or value AND is at least
+// its value SNUFFS it: the intent card is discarded before the House can
+// play it. So every hand asks: spend your strong matching card to snuff the
+// threat, or chain it for Kindle/Stair/Twin bonuses and eat the burn?
+// But as its lanterns fall the House changes the rules: at 20 it Raises
+// (first burn each turn +2), at 10 it Collects (every burn +2 and your
+// shield cools to nothing overnight).
 
 import { buildDeck, shuffle, seededRng, SUITS } from './cards.js';
 import { hasRelic, rollDraft } from './relics.js';
@@ -33,6 +38,7 @@ export function newDuel(seed = 1) {
     player: makeDuelist(rng), house: makeDuelist(rng),
     chain: [], chainBonus: { burn: 0, heal: 0, draw: 0 },
     relics: [], draft: null, phase: 1, houseCardsThisTurn: 0,
+    snuffedThisTurn: false, snuffs: 0,
     log: [], lastEvents: [],
   };
   drawCards(state, 'player', 5);
@@ -94,6 +100,34 @@ export function comboFor(chain, card) {
   return out;
 }
 
+/**
+ * Open-ledger counterplay: would playing `card` snuff the House's intent?
+ * Once per player turn, a card matching the intent's suit OR value and at
+ * least its value snuffs it. Returns the intent card, or null.
+ */
+export function counterFor(state, card) {
+  const intent = state.houseIntent;
+  if (!intent || !card || state.snuffedThisTurn || state.over) return null;
+  if (!state.house.hand.includes(intent)) return null;
+  const matches = card.suit === intent.suit || card.value === intent.value;
+  return matches && card.value >= intent.value ? intent : null;
+}
+
+/** Snuff the House intent: discard it unplayed and re-plan its turn. */
+function snuffIntent(state, events) {
+  const intent = state.houseIntent;
+  const i = state.house.hand.indexOf(intent);
+  if (i < 0) return;
+  state.house.hand.splice(i, 1);
+  state.house.discard.push(intent);
+  state.snuffedThisTurn = true;
+  state.snuffs += 1;
+  // No refund: denial itself is the prize — you spent a strong card to do it.
+  state.houseIntent = planHouseTurn(state)[0] ?? null;
+  events.push({ kind: 'counter', card: intent });
+  logLine(state, `✂ SNUFFED — the House intent ${SUITS[intent.suit].glyph}${intent.value} ${intent.name} is discarded unplayed!`);
+}
+
 /** Play hand[index] for `who`. Returns events for animation, or null if illegal. */
 export function playCard(state, who, index) {
   if (state.over || state.active !== who) return null;
@@ -112,6 +146,8 @@ export function playCard(state, who, index) {
     combo.burn += 1; combo.labels.push('Chain Oil +1');
   }
   state.chain.push(card);
+  // Counterplay resolves before the card's own effect: snuff first, then burn.
+  if (who === 'player' && counterFor(state, card)) snuffIntent(state, events);
   state.chainBonus.burn += combo.burn;
   state.chainBonus.heal += combo.heal;
   state.chainBonus.draw += combo.draw;
@@ -183,6 +219,7 @@ export function endTurn(state) {
   drawCards(state, next, 2);
   if (next === 'player') {
     state.turn += 1;
+    state.snuffedThisTurn = false; // a fresh chance to counter the new intent
     if (hasRelic(state, 'star-lens')) drawCards(state, 'player', 1);
     if (hasRelic(state, 'second-wick') && state.turn % 2 === 0) d.energy += 1;
     state.houseIntent = planHouseTurn(state)[0] ?? null;
@@ -257,7 +294,9 @@ export function simulateDuel(seed) {
       state.player.hand.forEach((card, i) => {
         if (card.cost > state.player.energy) return;
         const combo = comboFor(state.chain, card);
-        const score = card.value + combo.burn * 1.5 + combo.heal + combo.draw * 2;
+        // Greedy also values a snuff: removing the House's best card is huge.
+        const snuff = counterFor(state, card) ? 6 : 0;
+        const score = card.value + combo.burn * 1.5 + combo.heal + combo.draw * 2 + snuff;
         if (score > bestScore) { bestScore = score; best = i; }
       });
       if (best < 0 || !playCard(state, 'player', best)) break;
@@ -272,5 +311,5 @@ export function simulateDuel(seed) {
     }
     if (!state.over) endTurn(state);
   }
-  return { winner: state.over, turns: state.turn, playerLife: state.player.life, houseLife: state.house.life };
+  return { winner: state.over, turns: state.turn, playerLife: state.player.life, houseLife: state.house.life, snuffs: state.snuffs };
 }

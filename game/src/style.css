@@ -138,3 +138,53 @@ button{font-family:inherit;cursor:pointer}
   .card.mini{height:100px;width:74px}}
 @media (max-height:760px){.card{height:138px;width:104px}.card .value{font-size:42px}.hand{min-height:138px}
   #overlay-title{font-size:56px}.small-hand{min-height:92px}.card.face-down{height:92px}}
+/* --- v3: open ledger — face-up House hand, intent ring, snuff ribbons --- */
+/* Tighter vertical rhythm so both hands + felt + relics fit 1280×800 whole. */
+#stage{padding:7px 18px}
+#table{padding:8px 18px 7px;margin-top:7px}
+.portrait{padding:5px 8px}.lantern{height:30px;width:28px}
+.who{font-size:14px}.life-line{font-size:17px}.life-line b{font-size:24px}
+.phase-line{font-size:11.5px}.intent{font-size:12px}
+.zone-label{font-size:11.5px;margin-bottom:3px}
+.card{width:104px;height:126px}.card .value{font-size:42px}
+.hand{min-height:126px}
+#felt{min-height:110px}#played-cards{min-height:66px}
+.card.mini{width:64px;height:86px}.card.mini .value{font-size:30px}
+#combo-meter{padding:3px 12px}#combo-label{font-size:17px}
+#combo-readout{font-size:15px;min-height:19px}
+#relic-bar{padding:3px 12px}
+.small-hand{min-height:106px;align-items:flex-start}
+.card.house-card{width:84px;height:106px;padding:5px 7px;filter:saturate(.92)}
+.card.house-card .value{font-size:32px;margin-top:3px}
+.card.house-card .glyph{font-size:19px}
+.card.house-card .glyph{font-size:22px}
+.card.house-card .name{font-size:12px}
+.card.house-card .effect{display:block;font-size:9.5px;line-height:1.15;margin-top:1px}
+.card.house-card .name{font-size:11.5px}
+.card.intent-card{outline:3.5px solid #ff5a3c;transform:translateY(7px) scale(1.05);
+  box-shadow:0 18px 34px #000c,0 0 30px #ff5a3cbb;animation:intentPulse 1.15s infinite alternate ease-in-out}
+@keyframes intentPulse{from{box-shadow:0 18px 34px #000c,0 0 16px #ff5a3c77}to{box-shadow:0 18px 34px #000c,0 0 36px #ff5a3cee}}
+.intent-tag{position:absolute;top:-13px;left:50%;background:linear-gradient(#ff7a3c,#c22e12);color:#fff;
+  font-size:11px;font-weight:bold;letter-spacing:1px;padding:3px 8px;border-radius:999px;white-space:nowrap;
+  border:2px solid #ffe9b0;box-shadow:0 5px 14px #000a;transform:translateX(-50%) rotate(-3deg)}
+.card.counter-ready{box-shadow:0 14px 28px #000b,0 0 24px #ffd23c88}
+.snuff-ribbon{position:absolute;left:50%;bottom:-11px;z-index:2;transform:translateX(-50%) rotate(-3deg);white-space:nowrap;
+  background:linear-gradient(#ffe27a,#f5b921);color:#5b1a0d;font-size:10.5px;font-weight:bold;letter-spacing:.6px;
+  padding:2.5px 8px;border-radius:999px;border:1.5px solid #fff3c4;box-shadow:0 5px 12px #0009}
+.life-bar{height:11px;margin:4px 10px 2px;border-radius:999px;background:#000000aa;border:1px solid #c9a24b77;overflow:hidden}
+.life-bar i{display:block;height:100%;width:100%;border-radius:999px;transition:width .35s;
+  background:linear-gradient(90deg,#c2410c,#ffb03a,#fff6c9);box-shadow:0 0 12px #ffb03a99}
+.life-bar.low i{background:linear-gradient(90deg,#7c2d12,#ff5a3c)}
+#overlay-card{padding:20px 46px 16px}
+#overlay-title{font-size:56px}
+#overlay-sub{font-size:17.5px}
+#howto{font-size:15px;margin:12px auto 2px}
+.howto-wide{font-size:14.5px}
+#start-btn{margin-top:12px;padding:12px 40px;font-size:21px}
+#title-fan{display:flex;justify-content:center;gap:10px;margin:12px 0 2px}
+#title-fan .fan-card{width:80px;height:106px}
+#title-fan .fan-card:nth-child(1){transform:rotate(-7deg) translateY(7px)}
+#title-fan .fan-card:nth-child(2){transform:rotate(-2.5deg)}
+#title-fan .fan-card:nth-child(3){transform:rotate(2.5deg)}
+#title-fan .fan-card:nth-child(4){transform:rotate(7deg) translateY(7px)}
+#combo-readout{font-weight:bold}

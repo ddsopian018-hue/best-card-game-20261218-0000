@@ -1,6 +1,7 @@
 // main.js — input, turn flow and screenshot staging for Lantern Ledger.
-// ?seed=N replays a duel; ?shot=start|play|win|lose stages a real state
-// (through the same rules functions) for the entry screenshots.
+// ?seed=N replays a duel; ?shot=title|play|win|lose stages a real state
+// (through the same rules functions) for the entry screenshots: title fan,
+// open-ledger mid-duel with a live snuff, and the win / loss verdicts.
 
 import { makeCard } from './cards.js';
 import { newDuel, playCard, discardForEnergy, endTurn, planHouseTurn, logLine, pickRelic, phaseForLife } from './duel.js';
@@ -28,6 +29,7 @@ function announce(events) {
     else if (e.kind === 'shield') { floatText(e.who, `+${e.amount} 🛡`, '#a5d8ff'); sfx.shield(); }
     else if (e.kind === 'draw') sfx.draw();
     else if (e.kind === 'phase') { floatText('house', `PHASE ${['I', 'II', 'III'][e.phase - 1]}!`, '#ffd23c'); sfx.combo(); }
+    else if (e.kind === 'counter') { floatText('house', '✂ SNUFFED!', '#ffd23c'); sfx.combo(); }
   }
 }
 
@@ -36,10 +38,11 @@ function checkOver() {
   const won = state.over === 'player';
   $('overlay-title').innerHTML = won ? '🏆 LANTERNS<br>KEPT' : '🌑 LANTERNS<br>LOST';
   $('overlay-sub').textContent = won
-    ? `You snuffed the House in ${state.turn} turns with ${state.player.life} lanterns still burning. The ledger balances in your favour.`
-    : `The House collects on turn ${state.turn}. Your last lantern gutters out — relight, read its intent, and counter.`;
+    ? `You put out the House in ${state.turn} turns with ${state.player.life} lanterns still burning${state.snuffs ? `, snuffing its intent ${state.snuffs} time${state.snuffs > 1 ? 's' : ''}` : ''}. The ledger balances in your favour.`
+    : `The House collects on turn ${state.turn}. Your last lantern gutters out — relight, read its open hand, and snuff its intent.`;
   $('start-btn').innerHTML = '↻ &nbsp;Play again';
   $('howto').style.display = 'none'; // end screens stay a verdict, not a manual
+  $('title-fan').style.display = 'none';
   $('overlay').classList.add('show');
   (won ? sfx.win : sfx.lose)();
   return true;
@@ -136,11 +139,13 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'r' || e.key === 'R') restart();
 });
 
-/** Stage a legible mid-duel: relics owned, House in phase II, chain mid-flight. */
+/** Stage a legible mid-duel: open ledger, relics owned, House in phase II,
+ *  chain mid-flight, and the selected ◆8 ready to snuff the ◆6 intent. */
 function stagePlay() {
   ui.started = true;
   state.draft = null;
   state.turn = 5;
+  state.snuffs = 2; state.snuffedThisTurn = false;
   state.player.life = 24; state.house.life = 19;
   state.phase = phaseForLife(state.house.life); // 19 lanterns → Phase II, The House Raises
   state.relics = ['ember-heart', 'tide-ward'];
@@ -154,11 +159,11 @@ function stagePlay() {
   state.houseIntent = state.house.hand[1];
   state.log = [
     'You play ◆7 Furnace — Stair +3, Kindled +2',
+    '✂ SNUFFED — House intent ★8 discarded!',
     '⚠ PHASE II — The House Raises!',
-    'Relic claimed — Tide Ward.',
-    'Turn 5: your move. Chain the ◆8!',
+    'Turn 5: ◆8 chains AND snuffs ◆6!',
   ];
-  ui.selected = 0; // ◆8 selected: another Stair + Kindle off the ◆7 on the felt
+  ui.selected = 0; // ◆8: Stair + Kindle off ◆7, and ember matches the ◆6 intent
   $('overlay').classList.remove('show');
 }
 
@@ -173,13 +178,13 @@ function stageEnd(won) {
   checkOver();
 }
 
-/** Title shot: the opening relic draft itself — 1 of 3, before turn 1. */
+/** Draft shot staging (kept for play-testing): the opening 1-of-3 draft. */
 function stageStart() {
   ui.started = true;
   $('overlay').classList.remove('show');
   $('draft-title').textContent = 'LANTERN LEDGER — choose your first relic';
   $('draft-sub').textContent =
-    'A kindled card duel vs a three-phase House. Draft 1 of 3 rule-bending relics now, again every 3rd turn — then chain Kindle, Stair and Twin combos while the House telegraphs its intent.';
+    'The House plays face up. Draft 1 of 3 rule-bending relics now, again every 3rd turn — then chain Kindle, Stair and Twin combos and snuff its ringed intent.';
 }
 
 const shot = params.get('shot');
@@ -187,6 +192,8 @@ if (shot === 'play') stagePlay();
 else if (shot === 'win') stageEnd(true);
 else if (shot === 'lose') stageEnd(false);
 else if (shot === 'start') stageStart();
+// shot=title needs no staging: the title overlay with its card fan is the
+// game's real first screen, over the fresh open-ledger table.
 
 startEmbers(() => Math.max(0, (state.player.life - state.house.life) / 30 + 0.35));
 paint();

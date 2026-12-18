@@ -1,8 +1,10 @@
-// render.js — draws the duel state onto the felt: hands, portraits, chain,
-// ledger log, floating numbers and the drifting ember backdrop.
+// render.js — draws the duel state onto the felt: the open-ledger table
+// (both hands face up, the House intent ringed, your counter cards ribboned
+// SNUFF), portraits with lantern life bars, chain meter, ledger log,
+// floating numbers and the drifting ember backdrop.
 
 import { SUITS, effectText } from './cards.js';
-import { comboFor, intentText, PHASES } from './duel.js';
+import { comboFor, counterFor, intentText, PHASES } from './duel.js';
 import { RELICS } from './relics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,17 +22,34 @@ export function cardElement(card, { mini = false, keyHint = null } = {}) {
   return el;
 }
 
-function faceDownElement() {
-  const el = document.createElement('div');
-  el.className = 'card face-down';
-  el.textContent = '✦';
+/** A House card, face up in the open ledger; the intent card is ringed. */
+function houseCardElement(state, card) {
+  const el = cardElement(card, { mini: true });
+  el.classList.add('house-card');
+  if (card === state.houseIntent && !state.over) {
+    el.classList.add('intent-card');
+    const tag = document.createElement('div');
+    tag.className = 'intent-tag';
+    tag.textContent = '⚠ INTENT';
+    el.appendChild(tag);
+  }
   return el;
+}
+
+/** Lantern life bar under a portrait: thirty lanterns, draining to dark. */
+function renderLifeBar(who, life) {
+  const bar = $(`${who}-life-bar`);
+  if (!bar) return;
+  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, (life / 30) * 100))}%`;
+  bar.classList.toggle('low', life <= 10);
 }
 
 /** Full repaint from state. `ui` carries selection + input lock. */
 export function render(state, ui) {
   $('house-life').textContent = state.house.life;
   $('player-life').textContent = state.player.life;
+  renderLifeBar('house', state.house.life);
+  renderLifeBar('player', state.player.life);
   $('house-shield').textContent = `🛡 ${state.house.shield} shield`;
   $('player-shield').textContent = `🛡 ${state.player.shield} shield`;
   $('house-deck').textContent = state.house.deck.length;
@@ -52,8 +71,9 @@ export function render(state, ui) {
     : state.active === 'player' ? `Turn ${state.turn} — your move` : `Turn ${state.turn} — the House plays…`;
   $('end-turn').disabled = state.active !== 'player' || !!state.over || ui.locked;
 
+  // The open ledger: the House hand is face up, its intent ringed in red.
   const houseHand = $('house-hand');
-  houseHand.replaceChildren(...state.house.hand.map(faceDownElement));
+  houseHand.replaceChildren(...state.house.hand.map((card) => houseCardElement(state, card)));
 
   const playerHand = $('player-hand');
   playerHand.replaceChildren(...state.player.hand.map((card, i) => {
@@ -62,6 +82,14 @@ export function render(state, ui) {
     el.classList.toggle('playable', affordable);
     el.classList.toggle('unaffordable', card.cost > state.player.energy);
     el.classList.toggle('selected', ui.selected === i);
+    // Counterplay, made visible: a card matching the intent wears a ribbon.
+    if (state.active === 'player' && counterFor(state, card)) {
+      el.classList.add('counter-ready');
+      const ribbon = document.createElement('div');
+      ribbon.className = 'snuff-ribbon';
+      ribbon.textContent = '✂ SNUFFS INTENT';
+      el.appendChild(ribbon);
+    }
     el.addEventListener('click', () => ui.onCardClick(i));
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); ui.onCardDiscard(i); });
     return el;
@@ -153,7 +181,12 @@ function comboHint(state, ui) {
   if (!card) return 'Nothing affordable — discard (D) for energy, or end the turn.';
   const combo = comboFor(state.chain, card);
   const base = `${SUITS[card.suit].glyph}${card.value} ${card.name}: ${effectText(card).toLowerCase()}`;
-  return combo.labels.length ? `${base} + ${combo.labels.join(' + ')}!` : `${base}. Chain a matching suit, a stair, or a twin for bonuses.`;
+  const snuffed = counterFor(state, card);
+  const snuffText = snuffed
+    ? ` — and ✂ SNUFFS the House intent ${SUITS[snuffed.suit].glyph}${snuffed.value} ${snuffed.name} unplayed!`
+    : '';
+  if (combo.labels.length || snuffText) return `${base}${combo.labels.length ? ' + ' + combo.labels.join(' + ') : ''}${snuffText}`;
+  return `${base}. Chain a matching suit, a stair, or a twin — or match the intent's suit/value with an equal-or-stronger card to snuff it.`;
 }
 
 /** Floating combat numbers over a portrait. */
