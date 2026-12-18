@@ -1,12 +1,23 @@
-// duel.js — Lantern Ledger rules: turns, chain combos, and the House's AI.
-// Pure logic with no DOM, so a whole duel can be simulated headlessly.
-// The House telegraphs its intent: its planned first card is public, so the
-// player can shield against a burn or race a heal — readable, counterable.
+// duel.js — Lantern Ledger rules: turns, chain combos, relic drafts, the
+// House's three phases, and its AI. Pure logic with no DOM, so a whole duel
+// can be simulated headlessly. The House telegraphs its intent: its planned
+// first card is public, so the player can shield against a burn or race a
+// heal — readable, counterable. But as its lanterns fall the House changes
+// the rules: at 20 it Raises (first burn each turn +2), at 10 it Collects
+// (every burn +2 and your shield cools to nothing overnight).
 
 import { buildDeck, shuffle, seededRng, SUITS } from './cards.js';
+import { hasRelic, rollDraft } from './relics.js';
 
 export const START_LIFE = 30;
 export const HAND_LIMIT = 7;
+
+export const PHASES = [
+  { n: 1, name: 'The House Watches', rule: 'No house rule — yet', at: START_LIFE },
+  { n: 2, name: 'The House Raises', rule: "House's first burn each turn +2", at: 20 },
+  { n: 3, name: 'The House Collects', rule: 'Every House burn +2 · your shield cools to 0', at: 10 },
+];
+export function phaseForLife(life) { return life <= 10 ? 3 : life <= 20 ? 2 : 1; }
 
 function makeDuelist(rng) {
   return {
@@ -20,13 +31,25 @@ export function newDuel(seed = 1) {
   const state = {
     rng, turn: 1, active: 'player', over: null,
     player: makeDuelist(rng), house: makeDuelist(rng),
-    chain: [], log: [], lastEvents: [],
+    chain: [], chainBonus: { burn: 0, heal: 0, draw: 0 },
+    relics: [], draft: null, phase: 1, houseCardsThisTurn: 0,
+    log: [], lastEvents: [],
   };
   drawCards(state, 'player', 5);
   drawCards(state, 'house', 5);
   state.houseIntent = planHouseTurn(state)[0] ?? null;
+  state.draft = rollDraft(state); // opening draft: pick 1 of 3 before turn 1
   logLine(state, 'The House lights thirty lanterns. So do you.');
   return state;
+}
+
+/** Take a drafted relic; clears the pending draft. Returns the relic id. */
+export function pickRelic(state, id) {
+  if (!state.draft || !state.draft.includes(id)) return null;
+  state.relics.push(id);
+  state.draft = null;
+  logLine(state, `Relic claimed — ${id.replace(/-/g, ' ')} joins your ledger.`);
+  return id;
 }
 
 export function logLine(state, text) { state.log.unshift(text); state.log.length = Math.min(state.log.length, 7); }
@@ -48,6 +71,15 @@ function dealDamage(state, targetKey, amount, events) {
   target.life = Math.max(0, target.life - through);
   events.push({ kind: 'damage', who: targetKey, amount: through, blocked });
   if (target.life <= 0) state.over = targetKey === 'house' ? 'player' : 'house';
+  if (targetKey === 'house' && !state.over) {
+    const phase = phaseForLife(target.life);
+    if (phase > state.phase) {
+      state.phase = phase;
+      const p = PHASES[phase - 1];
+      logLine(state, `⚠ PHASE ${['I', 'II', 'III'][phase - 1]} — ${p.name}: ${p.rule}`);
+      events.push({ kind: 'phase', phase });
+    }
+  }
   return through;
 }
 
@@ -65,26 +97,43 @@ export function comboFor(chain, card) {
 /** Play hand[index] for `who`. Returns events for animation, or null if illegal. */
 export function playCard(state, who, index) {
   if (state.over || state.active !== who) return null;
+  if (who === 'player' && state.draft) return null; // draft first, then play
   const me = state[who], foeKey = who === 'player' ? 'house' : 'player';
   const card = me.hand[index];
-  if (!card || card.cost > me.energy) return null;
+  // Wick Trimmer: your first card each turn costs 1 less.
+  const cost = who === 'player' && state.chain.length === 0 && hasRelic(state, 'wick-trimmer')
+    ? Math.max(0, card?.cost - 1) : card?.cost;
+  if (!card || cost > me.energy) return null;
   me.hand.splice(index, 1);
-  me.energy -= card.cost;
+  me.energy -= cost;
   const events = [{ kind: 'play', who, card }];
   const combo = comboFor(state.chain, card);
+  if (who === 'player' && combo.burn > 0 && hasRelic(state, 'chain-oil')) {
+    combo.burn += 1; combo.labels.push('Chain Oil +1');
+  }
   state.chain.push(card);
+  state.chainBonus.burn += combo.burn;
+  state.chainBonus.heal += combo.heal;
+  state.chainBonus.draw += combo.draw;
+  // House phase rules: Raises = first burn +2; Collects = every burn +2.
+  const houseBonus = who === 'house'
+    ? (state.phase === 3 ? 2 : state.phase === 2 && state.houseCardsThisTurn === 0 ? 2 : 0) : 0;
+  if (who === 'house') state.houseCardsThisTurn += 1;
   const v = card.value;
-  if (card.suit === 'ember') dealDamage(state, foeKey, v + combo.burn, events);
-  else if (card.suit === 'tide') {
+  if (card.suit === 'ember') {
+    const relic = who === 'player' && hasRelic(state, 'ember-heart') ? 1 : 0;
+    dealDamage(state, foeKey, v + combo.burn + relic + houseBonus, events);
+  } else if (card.suit === 'tide') {
     me.shield += v; events.push({ kind: 'shield', who, amount: v });
-    if (combo.burn) dealDamage(state, foeKey, combo.burn, events);
+    if (combo.burn) dealDamage(state, foeKey, combo.burn + houseBonus, events);
   } else if (card.suit === 'grove') {
-    const heal = Math.ceil(v / 2) + combo.heal;
+    const root = who === 'player' && hasRelic(state, 'grove-root') ? 2 : 0;
+    const heal = Math.ceil(v / 2) + combo.heal + root;
     me.life = Math.min(START_LIFE, me.life + heal);
     events.push({ kind: 'heal', who, amount: heal });
-    dealDamage(state, foeKey, Math.floor(v / 2) + combo.burn, events);
+    dealDamage(state, foeKey, Math.floor(v / 2) + combo.burn + houseBonus, events);
   } else { // star
-    dealDamage(state, foeKey, Math.max(0, v - 1) + combo.burn, events);
+    dealDamage(state, foeKey, Math.max(0, v - 1) + combo.burn + houseBonus, events);
     drawCards(state, who, 1);
     if (v >= 7) me.energy += 1;
     events.push({ kind: 'draw', who, amount: 1 });
@@ -105,11 +154,13 @@ export function playCard(state, who, index) {
 export function discardForEnergy(state, who, index) {
   const me = state[who];
   if (state.over || state.active !== who || me.discardedThisTurn || !me.hand[index]) return false;
+  if (who === 'player' && state.draft) return false;
   const [card] = me.hand.splice(index, 1);
   me.discard.push(card);
-  me.energy += 1;
+  const gain = who === 'player' && hasRelic(state, 'brass-ledger') ? 2 : 1;
+  me.energy += gain;
   me.discardedThisTurn = true;
-  logLine(state, `${who === 'player' ? 'You discard' : 'House discards'} ${card.name} for +1 energy`);
+  logLine(state, `${who === 'player' ? 'You discard' : 'House discards'} ${card.name} for +${gain} energy`);
   return true;
 }
 
@@ -118,16 +169,29 @@ export function endTurn(state) {
   const next = state.active === 'player' ? 'house' : 'player';
   state.active = next;
   state.chain = [];
+  state.chainBonus = { burn: 0, heal: 0, draw: 0 };
+  if (next === 'house') state.houseCardsThisTurn = 0;
   const d = state[next];
-  d.shield = Math.floor(d.shield / 2); // shield cools overnight, never vanishes outright
+  // Shield cools overnight — unless Tide Ward holds it, or the House
+  // Collects (phase III) and taxes yours to nothing.
+  if (next === 'player' && hasRelic(state, 'tide-ward')) { /* shield persists */ }
+  else if (next === 'player' && state.phase === 3) d.shield = 0;
+  else d.shield = Math.floor(d.shield / 2);
   d.maxEnergy = Math.min(6, 3 + Math.floor(state.turn / 2));
   d.energy = d.maxEnergy;
   d.discardedThisTurn = false;
   drawCards(state, next, 2);
   if (next === 'player') {
     state.turn += 1;
+    if (hasRelic(state, 'star-lens')) drawCards(state, 'player', 1);
+    if (hasRelic(state, 'second-wick') && state.turn % 2 === 0) d.energy += 1;
     state.houseIntent = planHouseTurn(state)[0] ?? null;
     logLine(state, `Turn ${state.turn}: your move.`);
+    // Relic draft every third turn: turns 4, 7, 10, … pick 1 of 3 again.
+    if (state.turn % 3 === 1 && state.turn > 1) {
+      state.draft = rollDraft(state);
+      if (state.draft) logLine(state, '✦ A relic draft — choose 1 of 3.');
+    }
   }
 }
 
@@ -169,15 +233,16 @@ export function planHouseTurn(state) {
   return plan;
 }
 
-/** Human-readable telegraph of the House's next move. */
-export function intentText(card) {
+/** Human-readable telegraph of the House's next move, phase bonus included. */
+export function intentText(card, phase = 1) {
   if (!card) return 'Intent: the House hesitates…';
   const s = SUITS[card.suit];
-  const threat = card.suit === 'ember' ? `burn ${card.value}`
+  const bonus = phase >= 2 && card.suit !== 'tide' ? 2 : 0; // first burn of its turn
+  const threat = card.suit === 'ember' ? `burn ${card.value + bonus}`
     : card.suit === 'tide' ? `shield ${card.value}`
-    : card.suit === 'grove' ? `mend & burn ${Math.floor(card.value / 2)}`
-    : `burn ${Math.max(0, card.value - 1)} & draw`;
-  return `Intent: ${s.glyph} ${card.name} — ${threat}`;
+    : card.suit === 'grove' ? `mend & burn ${Math.floor(card.value / 2) + bonus}`
+    : `burn ${Math.max(0, card.value - 1) + bonus} & draw`;
+  return `Intent: ${s.glyph} ${card.name} — ${threat}${bonus ? ' (phase +2)' : ''}`;
 }
 
 /** Headless full game: greedy player policy vs the House. For balance checks. */
@@ -185,6 +250,7 @@ export function simulateDuel(seed) {
   const state = newDuel(seed);
   let guard = 0;
   while (!state.over && guard++ < 300) {
+    if (state.draft) pickRelic(state, state.draft[0]); // greedy: take the first offered
     // Greedy player: highest value affordable, preferring combo partners.
     for (;;) {
       let best = -1, bestScore = -1;

@@ -92,5 +92,49 @@ button{font-family:inherit;cursor:pointer}
   background:linear-gradient(#ffe27a,#f5b921);border:2px solid #fff3c4;box-shadow:0 12px 32px #000b,0 0 28px #ffb03a66}
 #start-btn:hover{filter:brightness(1.09);transform:translateY(-2px)}
 .overlay-keys{margin-top:12px;color:#ffffff99;font-size:13.5px;letter-spacing:1px}
+/* --- v2: boss phases, relic bar + draft, chain combo meter --- */
+.phase-line{margin-top:5px;font-size:12.5px;letter-spacing:.6px;color:#d9f2c2cc;background:#00000055;
+  border:1px solid #c9a24b55;border-radius:8px;padding:4px 6px;line-height:1.35}
+.phase-line.phase-2{color:#ffd9a0;border-color:#ffb03a99;background:#4a240588}
+.phase-line.phase-3{color:#ffb59d;border-color:#ff5a3cbb;background:#5b1a0d99;box-shadow:0 0 14px #ff5a3c44}
+#relic-bar{display:flex;align-items:center;gap:12px;margin:2px 0;padding:5px 12px;border-radius:12px;
+  background:linear-gradient(90deg,#00000077,#00000033);border:1px solid #c9a24b55}
+.relic-bar-label{font-weight:bold;letter-spacing:2px;color:var(--star);font-size:14px;flex:none}
+#relic-chips{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.relic-chip{font-size:13px;color:#f5ecd7;background:#10281acc;border:1.5px solid var(--brass);
+  border-radius:999px;padding:4px 12px;box-shadow:0 3px 10px #0009;white-space:nowrap}
+.relic-empty{font-size:13px;color:#ffffff88;font-style:italic}
+#relic-next{font-size:12px;color:#ffffff99;flex:none;letter-spacing:.5px}
+#combo-meter{display:flex;align-items:center;gap:12px;margin-top:4px;padding:5px 14px;border-radius:12px;
+  background:#00000066;border:1px solid #ff9a3c55}
+#combo-label{font-size:19px;font-weight:bold;letter-spacing:1px;color:#ffb03a;flex:none;text-shadow:0 0 14px #ff9a3c66}
+#combo-track{flex:1;height:16px;border-radius:999px;background:#000000aa;border:1px solid #c9a24b77;position:relative;overflow:hidden}
+#combo-fill{height:100%;width:0;border-radius:999px;transition:width .25s;
+  background:linear-gradient(90deg,#c2410c,#ff7a3c,#ffd23c);box-shadow:0 0 16px #ff9a3caa}
+#combo-fill.hot{background:linear-gradient(90deg,#ff5a3c,#ffd23c,#fff6c9)}
+#combo-pips{position:absolute;inset:0;display:flex;justify-content:space-evenly;align-items:center}
+#combo-pips i{width:9px;height:9px;border-radius:50%;background:#ffffff22;border:1px solid #ffffff44}
+#combo-pips i.lit{background:#fff6c9;box-shadow:0 0 9px #ffd23c}
+#combo-banked{font-size:14px;color:#ffe9b0;flex:none}
+#draft{position:fixed;inset:0;z-index:6;display:none;place-items:center;background:radial-gradient(820px 540px at 50% 44%,#00000055,#000000d9)}
+#draft.show{display:grid}
+#draft-card{text-align:center;max-width:900px;padding:30px 44px 24px;border-radius:26px;border:2px solid var(--brass);
+  background:linear-gradient(170deg,#123524f2,#071f13f5);box-shadow:0 30px 80px #000,0 0 60px #ff9a3c33}
+.draft-kicker{letter-spacing:5px;color:var(--star);font-size:15px;font-weight:bold}
+#draft-title{font-size:42px;letter-spacing:2px;color:#ffe9b0;text-shadow:0 0 30px #ff9a3c77;margin:6px 0}
+#draft-sub{font-size:16.5px;color:#f5ecd7;max-width:680px;margin:0 auto}
+#draft-choices{display:flex;gap:18px;justify-content:center;margin-top:22px}
+.draft-relic{width:218px;padding:20px 16px 14px;border-radius:18px;border:2.5px solid var(--brass);color:#231708;
+  background:linear-gradient(165deg,#fff8e1,#f3dfae 62%,#e2c07c);box-shadow:0 16px 34px #000b;
+  font-family:inherit;transition:transform .15s,box-shadow .15s}
+.draft-relic:hover{transform:translateY(-7px) rotate(-.6deg);box-shadow:0 26px 44px #000c,0 0 30px #ffd23c88}
+.draft-glyph{font-size:52px;line-height:1;text-shadow:0 2px 8px #0005}
+.draft-name{font-size:21px;font-weight:bold;letter-spacing:.5px;margin-top:6px}
+.draft-text{font-size:15px;color:#5b4315;line-height:1.4;margin-top:5px;min-height:42px}
+.draft-key{margin-top:9px;font-size:12px;color:#8a6d2f;letter-spacing:1.5px;text-transform:uppercase}
+@media (max-height:860px){.card{height:142px;width:108px}.card .value{font-size:44px}.hand{min-height:142px}
+  .small-hand{min-height:94px}.card.face-down{height:94px;width:68px}.portrait{padding:7px 8px}
+  .lantern{height:42px;width:38px}#felt{min-height:138px}#played-cards{min-height:88px}
+  .card.mini{height:100px;width:74px}}
 @media (max-height:760px){.card{height:138px;width:104px}.card .value{font-size:42px}.hand{min-height:138px}
   #overlay-title{font-size:56px}.small-hand{min-height:92px}.card.face-down{height:92px}}

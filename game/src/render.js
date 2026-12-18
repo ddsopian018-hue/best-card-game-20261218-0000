@@ -2,7 +2,8 @@
 // ledger log, floating numbers and the drifting ember backdrop.
 
 import { SUITS, effectText } from './cards.js';
-import { comboFor, intentText } from './duel.js';
+import { comboFor, intentText, PHASES } from './duel.js';
+import { RELICS } from './relics.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,7 +35,16 @@ export function render(state, ui) {
   $('player-shield').textContent = `🛡 ${state.player.shield} shield`;
   $('house-deck').textContent = state.house.deck.length;
   $('player-deck').textContent = state.player.deck.length;
-  $('house-intent').textContent = intentText(state.houseIntent);
+  $('house-intent').textContent = intentText(state.houseIntent, state.phase);
+  const phase = PHASES[state.phase - 1];
+  const pips = '●'.repeat(state.phase) + '○'.repeat(3 - state.phase);
+  $('house-phase').textContent =
+    `${pips} PHASE ${['I', 'II', 'III'][state.phase - 1]} · ${phase.name}` +
+    (state.phase > 1 ? ` — ${phase.rule}` : ' · raises at 20, collects at 10');
+  $('house-phase').className = `phase-line phase-${state.phase}`;
+  renderRelics(state);
+  renderComboMeter(state);
+  renderDraft(state, ui);
   $('energy-line').textContent =
     'Energy ' + '◆'.repeat(state.player.energy) + '◇'.repeat(Math.max(0, state.player.maxEnergy - state.player.energy));
   $('turn-banner').textContent = state.over
@@ -73,6 +83,66 @@ export function render(state, ui) {
     lantern.style.opacity = glow.toFixed(2);
     lantern.style.filter = `saturate(${(0.4 + glow * 0.6).toFixed(2)})`;
   }
+}
+
+/** Owned relics as labeled chips; the next draft turn is spelled out. */
+function renderRelics(state) {
+  const chips = $('relic-chips');
+  if (state.relics.length === 0) {
+    chips.innerHTML = '<span class="relic-empty">none yet — your first draft awaits</span>';
+  } else {
+    chips.replaceChildren(...state.relics.map((id) => {
+      const r = RELICS[id];
+      const el = document.createElement('span');
+      el.className = 'relic-chip';
+      el.style.borderColor = r.hue;
+      el.innerHTML = `<b style="color:${r.hue}">${r.glyph} ${r.name}</b> ${r.text}`;
+      return el;
+    }));
+  }
+  const nextDraft = state.turn + ((1 - state.turn) % 3 + 3) % 3 || state.turn + 3;
+  $('relic-next').textContent = state.draft
+    ? 'draft open now — choose 1 of 3'
+    : `next draft: turn ${state.turn % 3 === 1 && state.turn > 1 ? state.turn + 3 : nextDraft}`;
+}
+
+/** The chain meter: how deep this turn's chain runs and what it has banked. */
+function renderComboMeter(state) {
+  const n = state.chain.length;
+  const b = state.chainBonus;
+  $('combo-label').textContent = n > 0 ? `🔥 CHAIN ×${n}` : 'CHAIN ×0';
+  $('combo-fill').style.width = `${Math.min(100, n * 20)}%`;
+  $('combo-fill').className = n >= 3 ? 'hot' : '';
+  $('combo-pips').innerHTML = Array.from({ length: 5 },
+    (_, i) => `<i class="${i < n ? 'lit' : ''}"></i>`).join('');
+  const banked = [
+    b.burn ? `+${b.burn} burn` : null,
+    b.heal ? `heal ${b.heal}` : null,
+    b.draw ? `draw ${b.draw}` : null,
+  ].filter(Boolean).join(' · ');
+  $('combo-banked').textContent = banked
+    ? `banked this turn: ${banked}`
+    : 'next: Kindle +2 · Stair +3 & draw · Twin heal 3';
+}
+
+/** The 1-of-3 relic draft overlay, shown whenever state.draft is pending. */
+function renderDraft(state, ui) {
+  const draft = $('draft');
+  if (!state.draft || state.over || !ui.started) { draft.classList.remove('show'); return; }
+  draft.classList.add('show');
+  $('draft-choices').replaceChildren(...state.draft.map((id, i) => {
+    const r = RELICS[id];
+    const el = document.createElement('button');
+    el.className = 'draft-relic';
+    el.style.borderColor = r.hue;
+    el.innerHTML =
+      `<div class="draft-glyph" style="color:${r.hue}">${r.glyph}</div>` +
+      `<div class="draft-name">${r.name}</div>` +
+      `<div class="draft-text">${r.text}</div>` +
+      `<div class="draft-key">press ${i + 1}</div>`;
+    el.addEventListener('click', () => ui.onRelicPick(id));
+    return el;
+  }));
 }
 
 /** What the selected (or best) card would combo into — the decision, spelled out. */

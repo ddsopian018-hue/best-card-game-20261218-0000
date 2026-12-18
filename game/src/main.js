@@ -3,14 +3,18 @@
 // (through the same rules functions) for the entry screenshots.
 
 import { makeCard } from './cards.js';
-import { newDuel, playCard, discardForEnergy, endTurn, planHouseTurn, logLine } from './duel.js';
+import { newDuel, playCard, discardForEnergy, endTurn, planHouseTurn, logLine, pickRelic, phaseForLife } from './duel.js';
 import { render, floatText, startEmbers } from './render.js';
 import { sfx, setMuted, isMuted } from './audio.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? Math.floor(Math.random() * 1e9));
 let state = newDuel(seed);
-const ui = { selected: null, locked: false, onCardClick, onCardDiscard };
+const ui = { selected: null, locked: false, started: false, onCardClick, onCardDiscard, onRelicPick };
+
+function onRelicPick(id) {
+  if (pickRelic(state, id)) { sfx.combo(); paint(); }
+}
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,6 +27,7 @@ function announce(events) {
     else if (e.kind === 'heal') { floatText(e.who, `+${e.amount} ♥`, '#4ade80'); sfx.heal(); }
     else if (e.kind === 'shield') { floatText(e.who, `+${e.amount} 🛡`, '#a5d8ff'); sfx.shield(); }
     else if (e.kind === 'draw') sfx.draw();
+    else if (e.kind === 'phase') { floatText('house', `PHASE ${['I', 'II', 'III'][e.phase - 1]}!`, '#ffd23c'); sfx.combo(); }
   }
 }
 
@@ -99,9 +104,9 @@ async function endPlayerTurn() {
 
 function restart(newSeed = Math.floor(Math.random() * 1e9)) {
   state = newDuel(newSeed);
-  ui.selected = null; ui.locked = false;
+  ui.selected = null; ui.locked = false; ui.started = true;
   $('overlay').classList.remove('show');
-  paint();
+  paint(); // opening relic draft appears over the fresh table
 }
 
 $('start-btn').addEventListener('click', () => { sfx.combo(); restart(state.over ? undefined : seed); });
@@ -114,6 +119,11 @@ function toggleSound() {
 }
 
 addEventListener('keydown', (e) => {
+  if (state.draft && ui.started && !state.over) {
+    const i = Number(e.key) - 1;
+    if (state.draft[i]) onRelicPick(state.draft[i]);
+    return;
+  }
   if ($('overlay').classList.contains('show')) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('start-btn').click(); }
     return;
@@ -126,23 +136,29 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'r' || e.key === 'R') restart();
 });
 
-/** Stage a legible mid-duel: a live chain, both hands, intent showing. */
+/** Stage a legible mid-duel: relics owned, House in phase II, chain mid-flight. */
 function stagePlay() {
-  state.turn = 4;
+  ui.started = true;
+  state.draft = null;
+  state.turn = 5;
   state.player.life = 24; state.house.life = 19;
+  state.phase = phaseForLife(state.house.life); // 19 lanterns → Phase II, The House Raises
+  state.relics = ['ember-heart', 'tide-ward'];
   state.player.shield = 4; state.house.shield = 2;
   state.player.energy = 3; state.player.maxEnergy = 4;
-  state.player.hand = [makeCard('ember', 7), makeCard('ember', 8), makeCard('tide', 6), makeCard('grove', 5), makeCard('star', 4)];
+  state.player.hand = [makeCard('ember', 8), makeCard('tide', 6), makeCard('grove', 5), makeCard('star', 4), makeCard('ember', 3)];
   state.house.hand = [makeCard('tide', 3), makeCard('ember', 6), makeCard('grove', 7), makeCard('star', 8), makeCard('ember', 2)];
-  state.chain = [makeCard('ember', 6)];
+  // Two Ember already chained this turn: ◆6 → ◆7 banked Kindle +2, Stair +3, draw 1.
+  state.chain = [makeCard('ember', 6), makeCard('ember', 7)];
+  state.chainBonus = { burn: 5, heal: 0, draw: 1 };
   state.houseIntent = state.house.hand[1];
   state.log = [
-    'You play ◆6 Pyre — the chain is lit',
-    'House plays ●5 Harbour, shield +5',
-    'Turn 4: your move. Kindle the Ember!',
-    'You play ★4 Northlight, draw 1',
+    'You play ◆7 Furnace — Stair +3, Kindled +2',
+    '⚠ PHASE II — The House Raises!',
+    'Relic claimed — Tide Ward.',
+    'Turn 5: your move. Chain the ◆8!',
   ];
-  ui.selected = 0; // ◆7 selected: Stair + Kindle off the ◆6 on the felt
+  ui.selected = 0; // ◆8 selected: another Stair + Kindle off the ◆7 on the felt
   $('overlay').classList.remove('show');
 }
 
@@ -150,17 +166,27 @@ function stageEnd(won) {
   stagePlay();
   state.house.life = won ? 0 : 14;
   state.player.life = won ? 17 : 0;
+  state.phase = phaseForLife(state.house.life);
   state.over = won ? 'player' : 'house';
   state.log = [won ? 'You play ◆8 Wildfire — Stair +3, Kindled +2' : 'House plays ◆9 Sunfall — lethal burn',
     won ? 'The House goes dark.' : 'Your last lantern gutters out.'];
   checkOver();
 }
 
+/** Title shot: the opening relic draft itself — 1 of 3, before turn 1. */
+function stageStart() {
+  ui.started = true;
+  $('overlay').classList.remove('show');
+  $('draft-title').textContent = 'LANTERN LEDGER — choose your first relic';
+  $('draft-sub').textContent =
+    'A kindled card duel vs a three-phase House. Draft 1 of 3 rule-bending relics now, again every 3rd turn — then chain Kindle, Stair and Twin combos while the House telegraphs its intent.';
+}
+
 const shot = params.get('shot');
 if (shot === 'play') stagePlay();
 else if (shot === 'win') stageEnd(true);
 else if (shot === 'lose') stageEnd(false);
-else if (shot === 'start') { /* title overlay over a fresh table */ }
+else if (shot === 'start') stageStart();
 
 startEmbers(() => Math.max(0, (state.player.life - state.house.life) / 30 + 0.35));
 paint();
