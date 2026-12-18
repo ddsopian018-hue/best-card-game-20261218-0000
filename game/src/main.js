@@ -1,0 +1,166 @@
+// main.js — input, turn flow and screenshot staging for Lantern Ledger.
+// ?seed=N replays a duel; ?shot=start|play|win|lose stages a real state
+// (through the same rules functions) for the entry screenshots.
+
+import { makeCard } from './cards.js';
+import { newDuel, playCard, discardForEnergy, endTurn, planHouseTurn, logLine } from './duel.js';
+import { render, floatText, startEmbers } from './render.js';
+import { sfx, setMuted, isMuted } from './audio.js';
+
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed') ?? Math.floor(Math.random() * 1e9));
+let state = newDuel(seed);
+const ui = { selected: null, locked: false, onCardClick, onCardDiscard };
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function paint() { render(state, ui); }
+
+function announce(events) {
+  for (const e of events ?? []) {
+    if (e.kind === 'damage' && e.amount > 0) { floatText(e.who, `−${e.amount}`, '#ff7a5c'); sfx.burn(); }
+    else if (e.kind === 'damage' && e.blocked > 0) floatText(e.who, `🛡 −${e.blocked}`, '#a5d8ff');
+    else if (e.kind === 'heal') { floatText(e.who, `+${e.amount} ♥`, '#4ade80'); sfx.heal(); }
+    else if (e.kind === 'shield') { floatText(e.who, `+${e.amount} 🛡`, '#a5d8ff'); sfx.shield(); }
+    else if (e.kind === 'draw') sfx.draw();
+  }
+}
+
+function checkOver() {
+  if (!state.over) return false;
+  const won = state.over === 'player';
+  $('overlay-title').innerHTML = won ? '🏆 LANTERNS<br>KEPT' : '🌑 LANTERNS<br>LOST';
+  $('overlay-sub').textContent = won
+    ? `You snuffed the House in ${state.turn} turns with ${state.player.life} lanterns still burning. The ledger balances in your favour.`
+    : `The House collects on turn ${state.turn}. Your last lantern gutters out — relight, read its intent, and counter.`;
+  $('start-btn').innerHTML = '↻ &nbsp;Play again';
+  $('howto').style.display = 'none'; // end screens stay a verdict, not a manual
+  $('overlay').classList.add('show');
+  (won ? sfx.win : sfx.lose)();
+  return true;
+}
+
+function tryPlay(index) {
+  if (ui.locked || state.active !== 'player' || state.over) return;
+  const events = playCard(state, 'player', index);
+  if (!events) return;
+  ui.selected = null;
+  sfx.playCard();
+  if (state.chain.length > 1) sfx.combo();
+  announce(events);
+  paint();
+  checkOver();
+}
+
+function onCardClick(index) {
+  if (ui.selected === index) tryPlay(index);
+  else { ui.selected = index; paint(); }
+}
+function onCardDiscard(index) {
+  if (ui.locked || state.active !== 'player') return;
+  if (discardForEnergy(state, 'player', index)) { ui.selected = null; sfx.draw(); paint(); }
+}
+
+async function houseTurn() {
+  ui.locked = true; paint();
+  await sleep(650);
+  for (const card of planHouseTurn(state)) {
+    const i = state.house.hand.indexOf(card);
+    if (i < 0 || state.over) break;
+    const events = playCard(state, 'house', i);
+    sfx.playCard();
+    announce(events);
+    paint();
+    await sleep(720);
+  }
+  if (!checkOver()) {
+    endTurn(state);
+    logLine(state, 'The House dims its lanterns. Your move.');
+  }
+  ui.locked = false;
+  // Pre-select the strongest affordable card so Enter is always a live option
+  // and the combo readout names a real decision at the start of the turn.
+  let best = null, bestValue = -1;
+  state.player.hand.forEach((card, i) => {
+    if (card.cost <= state.player.energy && card.value > bestValue) { best = i; bestValue = card.value; }
+  });
+  ui.selected = best;
+  paint();
+}
+
+async function endPlayerTurn() {
+  if (ui.locked || state.active !== 'player' || state.over) return;
+  sfx.endTurn();
+  endTurn(state);
+  ui.selected = null;
+  paint();
+  await houseTurn();
+}
+
+function restart(newSeed = Math.floor(Math.random() * 1e9)) {
+  state = newDuel(newSeed);
+  ui.selected = null; ui.locked = false;
+  $('overlay').classList.remove('show');
+  paint();
+}
+
+$('start-btn').addEventListener('click', () => { sfx.combo(); restart(state.over ? undefined : seed); });
+$('restart-btn').addEventListener('click', () => restart());
+$('end-turn').addEventListener('click', endPlayerTurn);
+$('sound-btn').addEventListener('click', toggleSound);
+function toggleSound() {
+  setMuted(!isMuted());
+  $('sound-btn').textContent = isMuted() ? '♪ Sound off' : '♪ Sound on';
+}
+
+addEventListener('keydown', (e) => {
+  if ($('overlay').classList.contains('show')) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('start-btn').click(); }
+    return;
+  }
+  if (e.key >= '1' && e.key <= '7') { const i = Number(e.key) - 1; if (state.player.hand[i]) { ui.selected = i; paint(); } }
+  else if (e.key === 'Enter' && ui.selected !== null) tryPlay(ui.selected);
+  else if (e.key === ' ') { e.preventDefault(); endPlayerTurn(); }
+  else if ((e.key === 'd' || e.key === 'D') && ui.selected !== null) onCardDiscard(ui.selected);
+  else if (e.key === 'm' || e.key === 'M') toggleSound();
+  else if (e.key === 'r' || e.key === 'R') restart();
+});
+
+/** Stage a legible mid-duel: a live chain, both hands, intent showing. */
+function stagePlay() {
+  state.turn = 4;
+  state.player.life = 24; state.house.life = 19;
+  state.player.shield = 4; state.house.shield = 2;
+  state.player.energy = 3; state.player.maxEnergy = 4;
+  state.player.hand = [makeCard('ember', 7), makeCard('ember', 8), makeCard('tide', 6), makeCard('grove', 5), makeCard('star', 4)];
+  state.house.hand = [makeCard('tide', 3), makeCard('ember', 6), makeCard('grove', 7), makeCard('star', 8), makeCard('ember', 2)];
+  state.chain = [makeCard('ember', 6)];
+  state.houseIntent = state.house.hand[1];
+  state.log = [
+    'You play ◆6 Pyre — the chain is lit',
+    'House plays ●5 Harbour, shield +5',
+    'Turn 4: your move. Kindle the Ember!',
+    'You play ★4 Northlight, draw 1',
+  ];
+  ui.selected = 0; // ◆7 selected: Stair + Kindle off the ◆6 on the felt
+  $('overlay').classList.remove('show');
+}
+
+function stageEnd(won) {
+  stagePlay();
+  state.house.life = won ? 0 : 14;
+  state.player.life = won ? 17 : 0;
+  state.over = won ? 'player' : 'house';
+  state.log = [won ? 'You play ◆8 Wildfire — Stair +3, Kindled +2' : 'House plays ◆9 Sunfall — lethal burn',
+    won ? 'The House goes dark.' : 'Your last lantern gutters out.'];
+  checkOver();
+}
+
+const shot = params.get('shot');
+if (shot === 'play') stagePlay();
+else if (shot === 'win') stageEnd(true);
+else if (shot === 'lose') stageEnd(false);
+else if (shot === 'start') { /* title overlay over a fresh table */ }
+
+startEmbers(() => Math.max(0, (state.player.life - state.house.life) / 30 + 0.35));
+paint();

@@ -1,0 +1,130 @@
+// render.js — draws the duel state onto the felt: hands, portraits, chain,
+// ledger log, floating numbers and the drifting ember backdrop.
+
+import { SUITS, effectText } from './cards.js';
+import { comboFor, intentText } from './duel.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function cardElement(card, { mini = false, keyHint = null } = {}) {
+  const el = document.createElement('div');
+  el.className = `card suit-${card.suit}${mini ? ' mini' : ''}`;
+  el.innerHTML =
+    `<div class="cost" title="Energy cost">${card.cost}</div>` +
+    `<div class="value">${card.value}</div>` +
+    `<div class="glyph">${SUITS[card.suit].glyph}</div>` +
+    `<div class="name">${card.name}</div>` +
+    `<div class="effect">${effectText(card)}</div>` +
+    (keyHint ? `<div class="key-hint">${keyHint}</div>` : '');
+  return el;
+}
+
+function faceDownElement() {
+  const el = document.createElement('div');
+  el.className = 'card face-down';
+  el.textContent = '✦';
+  return el;
+}
+
+/** Full repaint from state. `ui` carries selection + input lock. */
+export function render(state, ui) {
+  $('house-life').textContent = state.house.life;
+  $('player-life').textContent = state.player.life;
+  $('house-shield').textContent = `🛡 ${state.house.shield} shield`;
+  $('player-shield').textContent = `🛡 ${state.player.shield} shield`;
+  $('house-deck').textContent = state.house.deck.length;
+  $('player-deck').textContent = state.player.deck.length;
+  $('house-intent').textContent = intentText(state.houseIntent);
+  $('energy-line').textContent =
+    'Energy ' + '◆'.repeat(state.player.energy) + '◇'.repeat(Math.max(0, state.player.maxEnergy - state.player.energy));
+  $('turn-banner').textContent = state.over
+    ? (state.over === 'player' ? '🏆 The House goes dark' : '🌑 Your lanterns are out')
+    : state.active === 'player' ? `Turn ${state.turn} — your move` : `Turn ${state.turn} — the House plays…`;
+  $('end-turn').disabled = state.active !== 'player' || !!state.over || ui.locked;
+
+  const houseHand = $('house-hand');
+  houseHand.replaceChildren(...state.house.hand.map(faceDownElement));
+
+  const playerHand = $('player-hand');
+  playerHand.replaceChildren(...state.player.hand.map((card, i) => {
+    const el = cardElement(card, { keyHint: i + 1 });
+    const affordable = card.cost <= state.player.energy && state.active === 'player' && !state.over && !ui.locked;
+    el.classList.toggle('playable', affordable);
+    el.classList.toggle('unaffordable', card.cost > state.player.energy);
+    el.classList.toggle('selected', ui.selected === i);
+    el.addEventListener('click', () => ui.onCardClick(i));
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); ui.onCardDiscard(i); });
+    return el;
+  }));
+
+  const played = $('played-cards');
+  if (state.chain.length === 0) {
+    played.innerHTML = '<div class="empty-note">— the felt is empty; chain cards for Kindle, Stair and Twin bonuses —</div>';
+  } else {
+    played.replaceChildren(...state.chain.map((card) => cardElement(card, { mini: true })));
+  }
+  $('combo-readout').textContent = comboHint(state, ui);
+  $('log').replaceChildren(...state.log.map((line) => {
+    const li = document.createElement('li'); li.textContent = line; return li;
+  }));
+  for (const who of ['player', 'house']) {
+    const lantern = $(`${who}-lantern`);
+    const glow = 0.35 + (state[who].life / 30) * 0.65;
+    lantern.style.opacity = glow.toFixed(2);
+    lantern.style.filter = `saturate(${(0.4 + glow * 0.6).toFixed(2)})`;
+  }
+}
+
+/** What the selected (or best) card would combo into — the decision, spelled out. */
+function comboHint(state, ui) {
+  if (state.over) return state.over === 'player' ? 'Every House lantern is snuffed. The ledger balances.' : 'The House collects. Relight and try again.';
+  if (state.active !== 'player') return 'Watch the chain — the House chains too.';
+  const card = state.player.hand[ui.selected] ?? state.player.hand.find((c) => c.cost <= state.player.energy);
+  if (!card) return 'Nothing affordable — discard (D) for energy, or end the turn.';
+  const combo = comboFor(state.chain, card);
+  const base = `${SUITS[card.suit].glyph}${card.value} ${card.name}: ${effectText(card).toLowerCase()}`;
+  return combo.labels.length ? `${base} + ${combo.labels.join(' + ')}!` : `${base}. Chain a matching suit, a stair, or a twin for bonuses.`;
+}
+
+/** Floating combat numbers over a portrait. */
+export function floatText(who, text, color) {
+  const host = $('floaters');
+  const portrait = $(`${who}-portrait`).getBoundingClientRect();
+  const table = $('table').getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'floater';
+  el.textContent = text;
+  el.style.color = color;
+  el.style.left = `${portrait.left - table.left + portrait.width / 2 - 30 + Math.random() * 36}px`;
+  el.style.top = `${portrait.top - table.top + 26}px`;
+  host.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+  if (text.startsWith('−')) {
+    const p = $(`${who}-portrait`);
+    p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake');
+  }
+}
+
+/** Drifting embers behind the table, brighter when someone is winning. */
+export function startEmbers(getHeat) {
+  const canvas = $('embers'), ctx = canvas.getContext('2d');
+  const resize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+  resize(); addEventListener('resize', resize);
+  const motes = Array.from({ length: 70 }, () => ({
+    x: Math.random(), y: Math.random(), r: 0.8 + Math.random() * 2.2,
+    drift: 0.00012 + Math.random() * 0.0004, sway: Math.random() * 6.28,
+  }));
+  (function frame(t) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const heat = getHeat();
+    for (const m of motes) {
+      m.y -= m.drift * (0.6 + heat); if (m.y < -0.02) { m.y = 1.02; m.x = Math.random(); }
+      const x = (m.x + Math.sin(t / 1600 + m.sway) * 0.008) * canvas.width;
+      ctx.beginPath();
+      ctx.arc(x, m.y * canvas.height, m.r, 0, 6.29);
+      ctx.fillStyle = `rgba(255,${150 + Math.floor(heat * 60)},60,${0.25 + heat * 0.4})`;
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  })(0);
+}

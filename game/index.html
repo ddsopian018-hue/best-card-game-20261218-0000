@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Ledger — a kindled card duel</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="embers" aria-hidden="true"></canvas>
+<main id="stage">
+  <header id="topbar">
+    <div class="brand"><span class="brand-mark">◆</span> LANTERN LEDGER</div>
+    <div id="turn-banner">Your turn</div>
+    <div class="top-actions">
+      <button id="sound-btn" title="Toggle sound (M)">♪ Sound on</button>
+      <button id="restart-btn" title="Restart duel (R)">↻ Restart</button>
+    </div>
+  </header>
+
+  <section id="table" aria-label="Card duel table">
+    <div id="house-row" class="duelist-row">
+      <div class="portrait house-portrait" id="house-portrait">
+        <div class="lantern" id="house-lantern"><i></i></div>
+        <div class="who">THE HOUSE</div>
+        <div class="life-line"><span class="heart">♥</span> <b id="house-life">30</b> lanterns</div>
+        <div class="shield-line" id="house-shield">🛡 0 shield</div>
+        <div class="intent" id="house-intent">Intent: —</div>
+      </div>
+      <div class="hand-zone">
+        <div class="zone-label">House hand</div>
+        <div id="house-hand" class="hand small-hand"></div>
+      </div>
+      <div class="pile-box"><div class="pile" id="house-deck">36</div><span>House deck</span></div>
+    </div>
+
+    <div id="felt">
+      <div id="played-row">
+        <div class="zone-label felt-label">Played this turn — chain suits &amp; stairs for bonuses</div>
+        <div id="played-cards"></div>
+        <div id="combo-readout">Play a card to start a chain.</div>
+      </div>
+      <aside id="log-panel"><h3>Ledger</h3><ol id="log"></ol></aside>
+    </div>
+
+    <div id="player-row" class="duelist-row">
+      <div class="portrait player-portrait" id="player-portrait">
+        <div class="lantern" id="player-lantern"><i></i></div>
+        <div class="who">YOU · THE KEEPER</div>
+        <div class="life-line"><span class="heart">♥</span> <b id="player-life">30</b> lanterns</div>
+        <div class="shield-line" id="player-shield">🛡 0 shield</div>
+        <div class="energy-line" id="energy-line">Energy ◆◆◆</div>
+      </div>
+      <div class="hand-zone">
+        <div class="zone-label">Your hand — click a card, or keys 1–6 then Enter · D discards for +1 energy</div>
+        <div id="player-hand" class="hand"></div>
+      </div>
+      <div class="pile-box">
+        <div class="pile" id="player-deck">36</div><span>Your deck</span>
+        <button id="end-turn">END TURN ⏎</button>
+        <div id="hint">Space = end turn</div>
+      </div>
+    </div>
+    <div id="floaters" aria-hidden="true"></div>
+  </section>
+
+  <section id="overlay" class="show">
+    <div id="overlay-card">
+      <div class="overlay-glyphs"><span class="g-ember">◆</span><span class="g-tide">●</span><span class="g-grove">▲</span><span class="g-star">★</span></div>
+      <h1 id="overlay-title">LANTERN<br>LEDGER</h1>
+      <p id="overlay-sub">A kindled card duel against the House. Keep your lanterns lit — snuff all thirty of theirs.</p>
+      <div id="howto">
+        <div><b class="g-ember">◆ Ember</b> burns for its value</div>
+        <div><b class="g-tide">● Tide</b> raises shield</div>
+        <div><b class="g-grove">▲ Grove</b> heals &amp; bites</div>
+        <div><b class="g-star">★ Star</b> draws &amp; refunds</div>
+        <div class="howto-wide"><b>Kindle</b> same suit twice: +2 burn · <b>Stair</b> value climbs by 1: +3 &amp; draw · <b>Twin</b> matching values: heal 3. Read the House's telegraphed intent and counter it. Discard once a turn (D) for +1 energy.</div>
+      </div>
+      <button id="start-btn">▶ &nbsp;Light the lanterns</button>
+      <div class="overlay-keys">Mouse or keys 1–6 · Enter plays · Space ends turn · M mutes</div>
+    </div>
+  </section>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
